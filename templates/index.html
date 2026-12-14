@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Детектирование табличек аудиторий</title>
+    <style>
+        :root { color-scheme: light; font-family: system-ui, sans-serif; color: #1b2822; background: #f3f6f4; }
+        body { margin: 0; }
+        main { max-width: 48rem; margin: 2.5rem auto; padding: 0 1.25rem 2rem; }
+        h1 { margin: 0 0 .5rem; line-height: 1.15; }
+        .subtitle { margin: 0 0 1.25rem; color: #4c5d54; font-size: .95rem; }
+        form, .result { padding: 1.25rem; border: 1px solid #d4dfd8; border-radius: .75rem; background: #fff; }
+        label { display: block; font-weight: 600; }
+        input, select, button { margin: .4rem 0 1rem; font: inherit; max-width: 100%; }
+        button { margin-bottom: 0; display: block; padding: .55rem 1rem; border-radius: .4rem; border: 0; background: #14532d; color: #fff; cursor: pointer; }
+        button:disabled { opacity: .6; cursor: wait; }
+        .result { margin-top: 1rem; }
+        .badge { display: inline-block; margin-top: .5rem; padding: .4rem .7rem; border-radius: .4rem; font-weight: 600; }
+        .badge.ok { background: #e3f7eb; color: #136b3a; }
+        .badge.none { background: #fdeaea; color: #a61c1c; }
+        img { display: block; height: auto; max-width: 100%; margin-top: 1rem; border-radius: .35rem; }
+        footer { margin-top: 1.25rem; font-size: .85rem; color: #55665d; }
+        footer a { color: #14532d; }
+        [hidden] { display: none; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Детектирование табличек аудиторий</h1>
+    <p class="subtitle">Загрузите фотографию двери или коридора вуза — модель обнаружит зелёно-золотую табличку с номером аудитории.</p>
+    <form>
+        <label for="photo">Фотография двери (JPG, PNG, WEBP или Ctrl+V из буфера)</label>
+        <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+        <p id="paste-hint" class="subtitle" style="margin: -.5rem 0 1rem; font-size: .85rem;">Можно скопировать картинку и нажать <b>Ctrl+V</b> прямо на этой странице.</p>
+        <label for="confidence">Порог уверенности</label>
+        <select id="confidence">
+            <option value="0.25">0,25</option>
+            <option value="0.35" selected>0,35</option>
+            <option value="0.50">0,50</option>
+        </select>
+        <button type="submit">Найти табличку аудитории</button>
+    </form>
+    <div class="result" hidden>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div id="badge" hidden></div>
+        <img id="annotated" alt="Результат детектирования таблички аудитории" hidden>
+    </div>
+    <footer>API-документация: <a href="/docs" target="_blank">/docs (Swagger)</a></footer>
+</main>
+<script>
+    const form = document.querySelector('form');
+    const photo = document.querySelector('#photo');
+    const pasteHint = document.querySelector('#paste-hint');
+    const confidence = document.querySelector('#confidence');
+    const statusEl = document.querySelector('#status');
+    const badgeEl = document.querySelector('#badge');
+    const output = document.querySelector('#annotated');
+    const button = form.querySelector('button');
+
+    document.addEventListener('paste', (event) => {
+        const items = event.clipboardData?.items;
+        if (!items) return;
+        for (const item of items) {
+            if (item.type.startsWith('image/')) {
+                const blob = item.getAsFile();
+                if (!blob) continue;
+                const ext = item.type.split('/')[1] || 'png';
+                const file = new File([blob], `clipboard.${ext}`, { type: item.type });
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                photo.files = dt.files;
+                pasteHint.textContent = `Вставлено из буфера: ${file.name}`;
+                event.preventDefault();
+                form.requestSubmit();
+                break;
+            }
+        }
+    });
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        statusEl.parentElement.hidden = false;
+        badgeEl.hidden = true;
+        output.hidden = true;
+        button.disabled = true;
+        statusEl.textContent = 'Модель обрабатывает фотографию…';
+
+        try {
+            const body = new FormData();
+            body.append('file', photo.files[0]);
+            const response = await fetch(`/detect?confidence=${confidence.value}`, {
+                method: 'POST',
+                body,
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка обработки.');
+            }
+            if (data.count === 0) {
+                statusEl.textContent = 'Табличка аудитории не обнаружена.';
+                badgeEl.className = 'badge none';
+                badgeEl.textContent = 'Табличка не найдена';
+            } else {
+                const best = Math.round(Math.max(...data.confidences) * 100);
+                statusEl.textContent = `Найдено табличек аудиторий: ${data.count} (макс. уверенность: ${best}%)`;
+                badgeEl.className = 'badge ok';
+                badgeEl.textContent = 'Табличка аудитории обнаружена';
+            }
+            badgeEl.hidden = false;
+            output.src = `data:image/jpeg;base64,${data.image}`;
+            output.hidden = false;
+        } catch (error) {
+            statusEl.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+</script>
+</body>
+</html>

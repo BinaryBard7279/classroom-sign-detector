@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: classroom-sign-detector
+    runtime: docker
+    plan: free
+    autoDeploy: true
